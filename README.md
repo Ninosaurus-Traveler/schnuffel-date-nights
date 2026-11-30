@@ -31,22 +31,28 @@ Im Code des (öffentlichen) Repos stehen keine Inhalte.
 ## Inhalte vorbereiten
 
 1. Rohdateien ablegen: `_media/raw/day-01/`, `_media/raw/day-02/`, …
-   (Fotos als JPG, WhatsApp macht das automatisch. iPhone-Videos am besten als „Kompatibel“ bzw. ohne HDR, sonst wirken die Farben blass.)
+   - Fotos (JPG/PNG/WebP) und Videos (MOV/MP4). iPhone-HDR wird automatisch in normale Farben umgerechnet.
+   - **Reihenfolge in der Galerie = alphabetische Dateinamen**, also `01-…`, `02-…` davorsetzen.
+   - Genau **eine `.txt`** pro Tag (Name egal), UTF-8:
+
+     ```
+     Titel: Grüße aus der Heimat
+     Von: Mama & Papa
+     Text:
+     Wir vermissen dich! ☀️
+     Gern mehrzeilig.
+     ```
+
+     `Titel`/`Von` dürfen in beliebiger Reihenfolge stehen. Alles nach `Text:` ist der Brief. Ein Titel `-` zählt als leer.
 2. `pwsh tools/compress-media.ps1` ausführen (braucht `winget install Gyan.FFmpeg`).
-   Das Skript zeigt am Ende die Größe pro Tag. Ziel: gesamt unter ~600 MB.
-3. Supabase → Storage → `advent`: Ordner `day-01` usw. anlegen und die Dateien aus `_media/out/day-XX/` hochladen (ohne `media.json`).
-4. Supabase → SQL Editor, pro Tag:
-
-   ```sql
-   update public.advent_doors set
-     title   = 'Grüße aus der Heimat',
-     sender  = 'Mama & Papa',
-     message = 'Wir vermissen dich! ☀️',
-     media   = '<Inhalt von _media/out/day-01/media.json>'::jsonb
-   where day = 1;
-   ```
-
-Die Reihenfolge in `media` bestimmt die Reihenfolge in der Galerie.
+   - Bereits komprimierte Dateien werden übersprungen. Mit `-Force` wird alles neu komprimiert.
+   - Am Ende steht ein **Prüfbericht**: pro Tag Von, Titel, Textlänge, Medien und Größe, dazu Warnungen (z. B. „Titel fehlt“) und die freien Türchen.
+3. Lokal prüfen: `python -m http.server 8000`, dann `http://localhost:8000/?demo=24&local`.
+   Das zeigt die echten Inhalte aus `_media/out/` statt der Platzhalter.
+4. Supabase → Storage → `advent`: Ordner `day-XX` anlegen und die Dateien aus `_media/out/day-XX/` hochladen (ohne `media.json`).
+5. Supabase → SQL Editor: Inhalt von `_media/out/fill.sql` einfügen und ausführen.
+   - Das kann beliebig oft wiederholt werden.
+   - Geschlossene Türchen bleiben trotzdem gesperrt.
 
 ## Testen
 

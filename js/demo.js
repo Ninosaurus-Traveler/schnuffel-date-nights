@@ -3,6 +3,7 @@
 //   index.html?demo      → tut so, als wäre heute der 8. Dezember
 //   index.html?demo=17   → als wäre heute der 17. Dezember
 //   index.html?demo=0    → vor dem 1. Dezember (Countdown-Ansicht)
+//   index.html?demo=24&local → echte Inhalte aus _media/out/ (nur lokal)
 // Die Platzhalter-Inhalte hier sind absichtlich generisch –
 // echte Texte und Medien gehören NUR in Supabase.
 // =========================
@@ -39,6 +40,23 @@ const demoApi = demoParam === null ? null : (() => {
     return "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svg);
   }
 
+  // &local: echte Inhalte aus _media/out/doors.json (erzeugt von tools/compress-media.ps1).
+  // Gibt es nur lokal – auf GitHub Pages fehlt _media/, dann bleiben die Platzhalter.
+  let localDoors = null;
+  async function loadLocalDoors() {
+    if (!new URLSearchParams(location.search).has("local")) return {};
+    if (localDoors) return localDoors;
+    try {
+      const res = await fetch("_media/out/doors.json", { cache: "no-store" });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      localDoors = Object.fromEntries((await res.json()).map(door => [door.day, door]));
+    } catch (error) {
+      console.warn("Lokale Inhalte nicht gefunden, nutze Platzhalter:", error);
+      localDoors = {};
+    }
+    return localDoors;
+  }
+
   function fakeDoor(day) {
     const count = 1 + (day % 3);
     const media = Array.from({ length: count }, (_, i) => ({
@@ -68,14 +86,15 @@ const demoApi = demoParam === null ? null : (() => {
 
     async openDoors() {
       const serverNow = now();
+      const local = await loadLocalDoors();
       return Array.from({ length: 24 }, (_, i) => i + 1)
         .filter(day => unlockAt(day) <= serverNow)
-        .map(fakeDoor);
+        .map(day => local[day] || fakeDoor(day));
     },
 
-    // Platzhalter sind bereits data-URLs
+    // Platzhalter sind bereits data-URLs, lokale Medien liegen in _media/out/
     async sign(paths) {
-      return Object.fromEntries(paths.map(p => [p, p]));
+      return Object.fromEntries(paths.map(p => [p, p.startsWith("data:") ? p : `_media/out/${p}`]));
     }
   };
 })();
