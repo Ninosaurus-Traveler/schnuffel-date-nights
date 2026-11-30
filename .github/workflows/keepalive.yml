@@ -1,0 +1,30 @@
+# Hält das Supabase-Projekt wach (Free-Plan pausiert nach ~1 Woche ohne Aktivität).
+# Fragt einmal täglich den Türchen-Status ab – nur öffentliche Daten, geschlossene
+# Türchen bleiben durch RLS gesperrt. URL + öffentlicher Schlüssel kommen aus js/supabase.js.
+name: Supabase wach halten
+
+on:
+  schedule:
+    - cron: "17 6 * * *"   # täglich 06:17 UTC
+  workflow_dispatch:        # manuell starten: GitHub → Actions → "Supabase wach halten" → Run workflow
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: js/supabase.js
+          sparse-checkout-cone-mode: false
+
+      - name: Türchen-Status abfragen
+        run: |
+          URL=$(sed -n 's/^const SUPABASE_URL = "\(.*\)";/\1/p' js/supabase.js)
+          KEY=$(sed -n 's/^const SUPABASE_ANON_KEY = "\(.*\)";/\1/p' js/supabase.js)
+          test -n "$URL" && test -n "$KEY" || { echo "URL/Key nicht in js/supabase.js gefunden"; exit 1; }
+
+          code=$(curl -s -o response.json -w "%{http_code}" -X POST "$URL/rest/v1/rpc/advent_door_states" \
+            -H "apikey: $KEY" -H "Authorization: Bearer $KEY" -H "Content-Type: application/json" -d '{}')
+          echo "HTTP $code"
+          test "$code" = "200" || { cat response.json; exit 1; }
+          echo "Offene Türchen: $(grep -o '"is_open":true' response.json | wc -l)"

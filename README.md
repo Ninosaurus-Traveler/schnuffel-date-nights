@@ -71,6 +71,13 @@ Im Code des (öffentlichen) Repos stehen keine Inhalte.
 - **Echte Sperre testen:** siehe Abschnitt „TESTEN“ am Ende von `supabase/schema.sql`.
   Danach die Termine unbedingt wieder zurücksetzen!
 
+## Supabase wach halten
+
+Der Free-Plan pausiert Projekte nach etwa einer Woche ohne Aktivität.
+`.github/workflows/keepalive.yml` fragt deshalb einmal täglich (06:17 UTC) den Türchen-Status ab, nur mit dem öffentlichen Schlüssel.
+Manuell starten: GitHub → Actions → „Supabase wach halten“ → Run workflow.
+Falls das Projekt doch pausiert ist: Supabase Dashboard → Projekt → „Restore“.
+
 ## Go-Live (30.11.)
 
 ```bash
