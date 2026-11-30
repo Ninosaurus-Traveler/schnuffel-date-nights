@@ -111,7 +111,10 @@ function renderGallery(media, urls) {
       video.playsInline = true;
       video.setAttribute("playsinline", "");
       video.preload = "metadata";
-      if (item.poster && urls[item.poster]) video.poster = urls[item.poster];
+      if (item.poster && urls[item.poster]) {
+        video.poster = urls[item.poster];
+        slide.style.setProperty("--slide-bg", `url("${urls[item.poster]}")`);
+      }
       slide.appendChild(video);
     } else {
       const img = document.createElement("img");
@@ -119,6 +122,7 @@ function renderGallery(media, urls) {
       img.alt = `Bild ${i + 1}`;
       img.decoding = "async";
       img.loading = i === 0 ? "eager" : "lazy";
+      slide.style.setProperty("--slide-bg", `url("${src}")`);
       slide.appendChild(img);
     }
 

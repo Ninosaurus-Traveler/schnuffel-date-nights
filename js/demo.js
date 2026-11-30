@@ -94,7 +94,8 @@ const demoApi = demoParam === null ? null : (() => {
 
     // Platzhalter sind bereits data-URLs, lokale Medien liegen in _media/out/
     async sign(paths) {
-      return Object.fromEntries(paths.map(p => [p, p.startsWith("data:") ? p : `_media/out/${p}`]));
+      // absolute URLs, damit sie auch in CSS-Variablen (--slide-bg) richtig aufgelöst werden
+      return Object.fromEntries(paths.map(p => [p, p.startsWith("data:") ? p : new URL(`_media/out/${p}`, location.href).href]));
     }
   };
 })();

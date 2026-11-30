@@ -37,6 +37,7 @@ if (-not (Test-Path $rawDir)) {
 
 $videoExt = @(".mov", ".mp4", ".m4v")
 $imageExt = @(".jpg", ".jpeg", ".png", ".webp")
+$ignoreNames = @("desktop.ini", "thumbs.db", ".ds_store")
 
 # Dateinamen für Supabase Storage: nur a-z, 0-9, Bindestrich
 function Get-SafeName([string]$name) {
@@ -46,14 +47,120 @@ function Get-SafeName([string]$name) {
   return $n.Trim("-")
 }
 
-# Ausgabe neu erzeugen? (fehlt oder älter als die Rohdatei)
-function Test-NeedsBuild([string[]]$outputs, $source) {
+# Ausgabe neu erzeugen? Wenn sie fehlt, älter als die Rohdatei ist oder sich das
+# "Rezept" (Zuschnitt, Skriptversion) geändert hat – gemerkt in out/_build/day-XX.json.
+# Die Versionsnummer erhöhen, wenn sich die Verarbeitung im Skript ändert.
+$recipeVersion = "2"
+
+function Test-NeedsBuild([string[]]$outputs, $source, [string]$recipe, $oldBuild) {
   if ($Force) { return $true }
+  if ($oldBuild[$source.Name] -ne $recipe) { return $true }
   foreach ($o in $outputs) {
     if (-not (Test-Path -LiteralPath $o)) { return $true }
     if ((Get-Item -LiteralPath $o).LastWriteTime -lt $source.LastWriteTime) { return $true }
   }
   return $false
+}
+
+# Poster: repräsentatives Bild ab Sekunde 1 (die ersten Frames sind oft verwackelt
+# oder der Finger ist noch auf der Linse). Sehr kurze Videos: erstes Bild.
+function New-Poster([string]$video, [string]$poster) {
+  ffmpeg -y -loglevel error -ss 1 -i $video -vf "thumbnail=90" -frames:v 1 -q:v 3 $poster
+  if ($LASTEXITCODE -ne 0 -or -not (Test-Path -LiteralPath $poster)) {
+    ffmpeg -y -loglevel error -i $video -frames:v 1 -q:v 3 $poster
+  }
+}
+
+# ---------------------------------------------------------
+# Zuschnitt
+#   automatisch: schwarze Balken von Screenshots entfernen (nur Fotos)
+#   manuell:     crop.txt im Tagesordner, eine Zeile pro Datei, Angaben in Prozent:
+#                  01-intro.mov: oben=10 unten=0 links=0 rechts=0
+#                  03-foto.jpeg: aus        ← automatische Randerkennung abschalten
+#                Eine manuelle Angabe ersetzt die automatische Erkennung.
+# ---------------------------------------------------------
+$inv = [cultureinfo]::InvariantCulture
+$profileTmp = Join-Path ([IO.Path]::GetTempPath()) "advent-profile.gray"
+
+function Read-CropRules([string]$dayPath) {
+  $rules = @{}
+  $file = Join-Path $dayPath "crop.txt"
+  if (-not (Test-Path -LiteralPath $file)) { return $rules }
+
+  foreach ($line in Get-Content -LiteralPath $file -Encoding utf8) {
+    $l = ($line -replace '#.*$', '').Trim()
+    if (-not $l) { continue }
+    if ($l -notmatch '^(.+?)\s*:\s*(.+)$') { throw "crop.txt in ${dayPath}: Zeile nicht verstanden: '$line'" }
+    $name = $Matches[1].Trim().ToLower()
+    $spec = $Matches[2].Trim().ToLower()
+
+    if ($spec -eq "aus") { $rules[$name] = "aus"; continue }
+
+    $p = @{ oben = 0.0; unten = 0.0; links = 0.0; rechts = 0.0 }
+    foreach ($part in $spec -split '\s+') {
+      if ($part -notmatch '^(oben|unten|links|rechts)=(\d+(?:[.,]\d+)?)%?$') {
+        throw "crop.txt in ${dayPath}: '$part' nicht verstanden (erlaubt: oben=10 unten=5 links=0 rechts=0)"
+      }
+      $p[$Matches[1]] = [double]::Parse(($Matches[2] -replace ',', '.'), $inv) / 100
+    }
+    if ($p.oben + $p.unten -ge 0.9 -or $p.links + $p.rechts -ge 0.9) { throw "crop.txt in ${dayPath}: Zuschnitt für '$name' ist zu groß" }
+
+    $rules[$name] = [string]::Format($inv,
+      "crop=trunc(iw*{0}/2)*2:trunc(ih*{1}/2)*2:trunc(iw*{2}):trunc(ih*{3})",
+      1 - $p.links - $p.rechts, 1 - $p.oben - $p.unten, $p.links, $p.oben)
+  }
+  return $rules
+}
+
+# Helligkeitsprofil: ein Byte pro Zeile (scale=1:ih) bzw. pro Spalte (scale=iw:1)
+function Get-BrightnessProfile([string]$path, [string]$vf) {
+  ffmpeg -y -loglevel error -i $path -vf "$vf,format=gray" -frames:v 1 -f rawvideo $profileTmp
+  if ($LASTEXITCODE -ne 0) { return $null }
+  return [IO.File]::ReadAllBytes($profileTmp)
+}
+
+# Bereich ohne schwarze Ränder. Kleine helle Inseln im Rand (iPhone-Home-Balken,
+# Statusleiste) werden mit abgeschnitten. Liefert @(start, ende) oder $null.
+function Get-ContentRange([byte[]]$profile) {
+  $n = $profile.Length
+  $runs = [System.Collections.Generic.List[object]]::new()
+  $i = 0
+  while ($i -lt $n) {
+    $dark = $profile[$i] -le 2
+    $j = $i
+    while ($j -lt $n -and (($profile[$j] -le 2) -eq $dark)) { $j++ }
+    $runs.Add(@{ start = $i; len = $j - $i; dark = $dark })
+    $i = $j
+  }
+
+  $island = [math]::Max(2, [int]($n * 0.03))
+  $a = 0
+  while ($a -lt $runs.Count -and ($runs[$a].dark -or ($runs[$a].len -lt $island -and $a + 1 -lt $runs.Count -and $runs[$a + 1].dark))) { $a++ }
+  if ($a -ge $runs.Count) { return $null }
+  $b = $runs.Count - 1
+  while ($b -gt $a -and ($runs[$b].dark -or ($runs[$b].len -lt $island -and $runs[$b - 1].dark))) { $b-- }
+
+  $start = $runs[$a].start
+  $end = $runs[$b].start + $runs[$b].len
+  # Nur zuschneiden, wenn wirklich ein Rand da ist (≥ 3 %)
+  $min = [int]($n * 0.03)
+  if ($start -lt $min -and ($n - $end) -lt $min) { return @(0, $n) }
+  return @($start, $end)
+}
+
+function Get-AutoTrim([string]$path) {
+  $rows = Get-BrightnessProfile $path "scale=1:ih:flags=area"
+  if (-not $rows) { return $null }
+  $r = Get-ContentRange $rows
+  if (-not $r) { return $null }
+
+  $cols = Get-BrightnessProfile $path "crop=iw:$($r[1] - $r[0]):0:$($r[0]),scale=iw:1:flags=area"
+  if (-not $cols) { return $null }
+  $c = Get-ContentRange $cols
+  if (-not $c) { $c = @(0, $cols.Length) }
+
+  if ($r[0] -eq 0 -and $r[1] -eq $rows.Length -and $c[0] -eq 0 -and $c[1] -eq $cols.Length) { return $null }
+  return "crop=$($c[1] - $c[0]):$($r[1] - $r[0]):$($c[0]):$($r[0])"
 }
 
 # Textdatei lesen: Titel/Von in beliebiger Reihenfolge, Rest nach "Text:" = Nachricht
@@ -87,8 +194,9 @@ function Read-DoorText([string]$path) {
   return $result
 }
 
-function Get-VideoArgs([string]$path) {
+function Get-VideoArgs([string]$path, $crop) {
   $vf = "scale='if(gt(iw,ih),-2,min(720,iw))':'if(gt(iw,ih),min(720,ih),-2)'"
+  if ($crop) { $vf = "$crop,$vf" }
 
   # iPhone-HDR (HLG / PQ) → SDR, sonst wirken die Farben blass
   $transfer = (ffprobe -v error -select_streams v:0 -show_entries stream=color_transfer -of default=nw=1:nk=1 $path | Select-Object -First 1)
@@ -132,19 +240,36 @@ foreach ($dayDir in Get-ChildItem $rawDir -Directory | Where-Object Name -match 
   $images = 0
   $videos = 0
 
+  $cropRules = Read-CropRules $dayDir.FullName
+  $buildFile = Join-Path $outDir "_build/$day.json"
+  New-Item -ItemType Directory -Force (Join-Path $outDir "_build") | Out-Null
+  $oldBuild = @{}
+  if (Test-Path -LiteralPath $buildFile) {
+    try { $oldBuild = Get-Content -LiteralPath $buildFile -Raw -Encoding utf8 | ConvertFrom-Json -AsHashtable } catch { $oldBuild = @{} }
+  }
+  $newBuild = [ordered]@{}
+  $seen = @()
+
   foreach ($file in Get-ChildItem $dayDir.FullName -File | Sort-Object Name) {
     $ext = $file.Extension.ToLower()
     $base = Get-SafeName $file.BaseName
+    $rule = $cropRules[$file.Name.ToLower()]
+    $seen += $file.Name.ToLower()
+    $recipe = "$recipeVersion|$(if ($rule) { $rule } else { 'auto' })"
+
+    if ($ignoreNames -contains $file.Name.ToLower()) { continue }
 
     if ($videoExt -contains $ext) {
       $out = Join-Path $target "$base.mp4"
       $poster = Join-Path $target "$base.jpg"
       $keep += "$base.mp4", "$base.jpg"
       $videos++
+      $newBuild[$file.Name] = $recipe
 
-      if (Test-NeedsBuild @($out, $poster) $file) {
-        $v = Get-VideoArgs $file.FullName
-        Write-Host "🎬 $day/$($file.Name)$(if ($v.isHdr) { '  (HDR → SDR)' })"
+      if (Test-NeedsBuild @($out, $poster) $file $recipe $oldBuild) {
+        $crop = if ($rule -and $rule -ne "aus") { $rule } else { $null }
+        $v = Get-VideoArgs $file.FullName $crop
+        Write-Host "🎬 $day/$($file.Name)$(if ($v.isHdr) { '  (HDR → SDR)' })$(if ($crop) { '  ✂️ crop.txt' })"
 
         # Kürzere Seite max. 720 px, max. 30 fps, H.264 + AAC, schneller Start beim Streamen
         ffmpeg -y -loglevel error -i $file.FullName -map 0:v:0 -map $v.audioMap `
@@ -155,7 +280,7 @@ foreach ($dayDir in Get-ChildItem $rawDir -Directory | Where-Object Name -match 
           -c:a aac -b:a 128k -ac 2 -movflags +faststart $out
         if ($LASTEXITCODE -ne 0) { throw "ffmpeg-Fehler bei $day/$($file.Name)" }
 
-        ffmpeg -y -loglevel error -ss 0.5 -i $out -frames:v 1 -q:v 3 $poster
+        New-Poster $out $poster
       }
       else { Write-Host "⏭️  $day/$($file.Name) (schon komprimiert)" }
 
@@ -165,12 +290,22 @@ foreach ($dayDir in Get-ChildItem $rawDir -Directory | Where-Object Name -match 
       $out = Join-Path $target "$base.jpg"
       $keep += "$base.jpg"
       $images++
+      $newBuild[$file.Name] = $recipe
 
-      if (Test-NeedsBuild @($out) $file) {
-        Write-Host "🖼️  $day/$($file.Name)"
-        ffmpeg -y -loglevel error -i $file.FullName `
-          -vf "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease" `
-          -q:v 4 $out
+      if (Test-NeedsBuild @($out) $file $recipe $oldBuild) {
+        $crop = $null
+        $note = ""
+        if ($rule -eq "aus") { $note = "  (Randerkennung aus)" }
+        elseif ($rule) { $crop = $rule; $note = "  ✂️ crop.txt" }
+        else {
+          $crop = Get-AutoTrim $file.FullName
+          if ($crop) { $note = "  ✂️ schwarze Ränder entfernt ($crop)" }
+        }
+        Write-Host "🖼️  $day/$($file.Name)$note"
+
+        $vf = "scale='min(1600,iw)':'min(1600,ih)':force_original_aspect_ratio=decrease"
+        if ($crop) { $vf = "$crop,$vf" }
+        ffmpeg -y -loglevel error -i $file.FullName -vf $vf -q:v 4 $out
         if ($LASTEXITCODE -ne 0) { throw "ffmpeg-Fehler bei $day/$($file.Name)" }
       }
 
@@ -179,6 +314,10 @@ foreach ($dayDir in Get-ChildItem $rawDir -Directory | Where-Object Name -match 
     elseif ($ext -ne ".txt") {
       $warnings += "Übersprungen (Format nicht unterstützt): $($file.Name)"
     }
+  }
+
+  foreach ($name in $cropRules.Keys) {
+    if ($seen -notcontains $name) { $warnings += "crop.txt: Datei '$name' gibt es nicht" }
   }
 
   # Doppelte Zielnamen (z. B. foto.jpg + foto.png) würden sich überschreiben
@@ -191,11 +330,13 @@ foreach ($dayDir in Get-ChildItem $rawDir -Directory | Where-Object Name -match 
     Remove-Item -LiteralPath $_.FullName
   }
 
+  Set-Content -LiteralPath $buildFile -Value (ConvertTo-Json $newBuild) -Encoding utf8
+
   $json = ConvertTo-Json @($media) -Compress
   Set-Content -Path (Join-Path $target "media.json") -Value $json -Encoding utf8
 
   # Text
-  $texts = @(Get-ChildItem $dayDir.FullName -File -Filter *.txt)
+  $texts = @(Get-ChildItem $dayDir.FullName -File -Filter *.txt | Where-Object Name -ne "crop.txt")
   $text = [ordered]@{ title = $null; sender = $null; message = $null; warnings = @() }
   if ($texts.Count -gt 1) { throw "$day enthält mehrere .txt-Dateien: $($texts.Name -join ', ')" }
   if ($texts.Count -eq 1) { $text = Read-DoorText $texts[0].FullName }

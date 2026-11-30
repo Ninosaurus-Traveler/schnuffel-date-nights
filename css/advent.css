@@ -585,8 +585,23 @@ body.sheet-open {
   background: var(--inside);
   box-shadow: var(--shadow);
   display: grid;
+  /* Feste Zeile/Spalte, sonst wächst die Zeile mit hohen Bildern mit
+     und Hochformat wird oben/unten abgeschnitten statt eingepasst */
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
   height: min(52dvh, 115vw);
+  position: relative;
+  isolation: isolate;
+}
+
+/* Unscharfer Hintergrund aus demselben Bild statt leerer Ränder */
+.slide::before {
+  content: "";
+  position: absolute;
+  inset: -24px;
+  z-index: -1;
+  background: var(--slide-bg, none) center / cover no-repeat;
+  filter: blur(22px) brightness(.85) saturate(1.15);
 }
 
 .slide img,

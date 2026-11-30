@@ -119,10 +119,13 @@ function buildCalendar() {
   calendarEl.appendChild(deco);
 }
 
+// Türchen, das gerade zum ersten Mal geöffnet wird (Animation läuft, noch nicht gespeichert)
+let openingDay = null;
+
 function updateDoors() {
   doorEls.forEach((btn, day) => {
     const unlocked = isUnlocked(day);
-    const wasOpened = opened.has(day) && unlocked;
+    const wasOpened = (opened.has(day) || openingDay === day) && unlocked;
 
     btn.classList.toggle("is-locked", !unlocked);
     btn.classList.toggle("is-opened", wasOpened);
@@ -248,32 +251,45 @@ async function onDoorTap(day) {
   }
 
   busy = true;
+  let firstOpen = false;
   try {
-    // Türchen ist gerade erst aufgegangen → Inhalte nachladen
+    // Türchen ist gerade erst aufgegangen → Inhalte nachladen.
+    // Zweiter Versuch, falls ein noch vor Mitternacht gestarteter Refresh lief.
+    if (!contents.has(day)) await refresh();
     if (!contents.has(day)) await refresh();
 
     const door = contents.get(day);
-    if (!door) {
+    const isEmpty = door && !door.title && !door.sender && !door.message && !(door.media || []).length;
+    if (!door || isEmpty) {
       toast("Hier wird noch gebastelt … 🎨 Schau gleich nochmal!");
       return;
     }
 
     const urlsPromise = prepareDoor(api, door);
+    urlsPromise.catch(() => {}); // Fehler wird unten beim await behandelt
 
-    if (!opened.has(day)) {
-      opened.add(day);
-      saveOpened(opened);
+    firstOpen = !opened.has(day);
+    if (firstOpen) {
+      openingDay = day;
       btn.classList.remove("is-new");
       btn.classList.add("is-opened");
       confettiBurst(btn);
       await wait(reducedMotion.matches ? 0 : 750);
     }
 
-    showDoor(door, await urlsPromise);
+    const urls = await urlsPromise;
+    // Erst merken, wenn die Inhalte wirklich geladen sind
+    if (firstOpen) {
+      opened.add(day);
+      saveOpened(opened);
+    }
+    showDoor(door, urls);
   } catch (error) {
     console.error(error);
     toast("Ups, das hat nicht geklappt – versuch's nochmal 💛");
   } finally {
+    openingDay = null;
+    updateDoors();
     busy = false;
   }
 }
@@ -306,6 +322,7 @@ function tickCountdown() {
   const day = nextLocked();
   if (day === null) {
     countdownEl.textContent = "Frohe Weihnachten, Schnuffel 🎄💛";
+    updateDoors(); // sonst bleibt Türchen 24 um Mitternacht optisch zu
     return;
   }
 
@@ -335,8 +352,11 @@ setInterval(tickCountdown, 1000);
 
 // App kommt aus dem Hintergrund zurück (z. B. am nächsten Morgen) → neu laden
 document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && states.size) {
+  if (document.visibilityState !== "visible") return;
+  if (states.size) {
     refresh().then(tickCountdown).catch(() => {});
+  } else {
+    start(); // erster Ladeversuch war fehlgeschlagen (z. B. offline)
   }
 });
 

@@ -44,8 +44,17 @@ Im Code des (öffentlichen) Repos stehen keine Inhalte.
      ```
 
      `Titel`/`Von` dürfen in beliebiger Reihenfolge stehen. Alles nach `Text:` ist der Brief. Ein Titel `-` zählt als leer.
+   - Optional `crop.txt` für manuellen Zuschnitt (Prozent):
+
+     ```
+     01-intro.mov: oben=10
+     04-foto.jpeg: oben=16 unten=22 links=9 rechts=9
+     05-foto.jpeg: aus     # automatische Randerkennung abschalten
+     ```
 2. `pwsh tools/compress-media.ps1` ausführen (braucht `winget install Gyan.FFmpeg`).
-   - Bereits komprimierte Dateien werden übersprungen. Mit `-Force` wird alles neu komprimiert.
+   - Bereits komprimierte Dateien werden übersprungen. Sie werden neu erzeugt, wenn sich die Rohdatei oder ihr Eintrag in `crop.txt` ändert (gemerkt in `_media/out/_build/`). Mit `-Force` wird alles neu komprimiert.
+   - Schwarze Balken von Screenshots werden automatisch abgeschnitten, inklusive iPhone-Home-Balken und Statusleiste. Das steht dann als ✂️ in der Ausgabe.
+   - Als Video-Poster nimmt das Skript ein repräsentatives Bild ab Sekunde 1, nicht das allererste Bild.
    - Am Ende steht ein **Prüfbericht**: pro Tag Von, Titel, Textlänge, Medien und Größe, dazu Warnungen (z. B. „Titel fehlt“) und die freien Türchen.
 3. Lokal prüfen: `python -m http.server 8000`, dann `http://localhost:8000/?demo=24&local`.
    Das zeigt die echten Inhalte aus `_media/out/` statt der Platzhalter.

@@ -1,0 +1,68 @@
+<!DOCTYPE html>
+<!-- Quelle für assets/advent-icon-*.png. Rendern (1024×1024):
+     msedge --headless=new --window-size=1024,1024 --hide-scrollbars --virtual-time-budget=5000 --screenshot=icon.png tools/icon.html
+     danach mit ffmpeg auf 512/192/180 verkleinern. -->
+<html><head><meta charset="utf-8">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Caveat:wght@700&display=block">
+<style>
+  html, body { margin: 0; width: 1024px; height: 1024px; overflow: hidden; }
+  body {
+    background:
+      radial-gradient(circle at 50% 40%, rgba(255, 190, 120, .35), transparent 55%),
+      linear-gradient(160deg, #D8434A 0%, #B82E38 45%, #8A1F2B 100%);
+    font-family: "Caveat", cursive;
+  }
+  svg { position: absolute; inset: 0; }
+  .door {
+    position: absolute; left: 232px; top: 304px; width: 560px; height: 560px;
+    border-radius: 72px;
+    background: linear-gradient(150deg, #FFF6E9 0%, #F7E3C8 100%);
+    box-shadow: 0 34px 60px rgba(70, 10, 15, .45), inset 0 -10px 0 rgba(200, 140, 90, .18);
+  }
+  .door::before {
+    content: ""; position: absolute; inset: 34px; border-radius: 46px;
+    border: 9px solid #F4B942;
+  }
+  .num {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font-size: 330px; font-weight: 700; color: #C8363D; line-height: 1;
+    padding: 10px 26px 0 0; transform: rotate(-4deg);
+  }
+  .knob {
+    position: absolute; right: 60px; top: 50%; width: 30px; height: 30px; margin-top: -15px;
+    border-radius: 50%; background: #EC7A2E; box-shadow: 0 3px 0 rgba(0,0,0,.12);
+  }
+  .heart { position: absolute; left: 76px; top: 64px; font-size: 64px; color: #C8363D; font-family: sans-serif; }
+</style></head>
+<body>
+  <svg viewBox="0 0 1024 1024">
+    <!-- Lichterkette -->
+    <path d="M-20 120 Q 256 300 512 170 T 1044 120" fill="none" stroke="#3B5E3A" stroke-width="10" stroke-linecap="round"/>
+    <!-- Lämpchen hängen direkt unter der Kette (y = Kette + 40) -->
+    <g stroke="#3B5E3A" stroke-width="8" stroke-linecap="round">
+      <line x1="120" y1="192" x2="120" y2="214"/><line x1="300" y1="224" x2="300" y2="246"/>
+      <line x1="512" y1="170" x2="512" y2="192"/><line x1="724" y1="99" x2="724" y2="121"/>
+      <line x1="904" y1="93" x2="904" y2="115"/>
+    </g>
+    <g>
+      <circle cx="120" cy="232" r="58" fill="#F4B942" opacity=".22"/><circle cx="120" cy="232" r="28" fill="#F4B942"/>
+      <circle cx="300" cy="264" r="58" fill="#FFF6E9" opacity=".2"/><circle cx="300" cy="264" r="28" fill="#FFF6E9"/>
+      <circle cx="512" cy="210" r="58" fill="#EC7A2E" opacity=".25"/><circle cx="512" cy="210" r="28" fill="#EC7A2E"/>
+      <circle cx="724" cy="139" r="58" fill="#F4B942" opacity=".22"/><circle cx="724" cy="139" r="28" fill="#F4B942"/>
+      <circle cx="904" cy="133" r="58" fill="#FFF6E9" opacity=".2"/><circle cx="904" cy="133" r="28" fill="#FFF6E9"/>
+    </g>
+    <!-- Glitzer -->
+    <g fill="#FFE7A8">
+      <path d="M150 560 l10 -34 l10 34 l34 10 l-34 10 l-10 34 l-10 -34 l-34 -10z" opacity=".9"/>
+      <path d="M880 470 l8 -26 l8 26 l26 8 l-26 8 l-8 26 l-8 -26 l-26 -8z" opacity=".8"/>
+      <path d="M860 880 l7 -22 l7 22 l22 7 l-22 7 l-7 22 l-7 -22 l-22 -7z" opacity=".7"/>
+      <circle cx="140" cy="860" r="9" opacity=".7"/><circle cx="930" cy="640" r="7" opacity=".6"/>
+      <circle cx="96" cy="380" r="6" opacity=".6"/>
+    </g>
+  </svg>
+  <div class="door">
+    <span class="heart">♥</span>
+    <div class="num">24</div>
+    <span class="knob"></span>
+  </div>
+</body></html>
